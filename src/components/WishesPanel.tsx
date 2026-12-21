@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Heart, LoaderCircle, Send } from "lucide-react";
-import { isValidRsvp, MAX_GUEST_COUNT, type Attendance } from "../../shared/rsvp";
+import { IDEMPOTENCY_PROTOCOL, isValidRsvp, MAX_GUEST_COUNT, SUBMISSION_TIMEOUT_MS, type Attendance } from "../../shared/rsvp";
 import { useGuestbook, type Wish } from "../guestbook/GuestbookContext";
+import { getSubmissionId } from "../utils/submission";
 
 interface WishesPanelProps {
   message: string;
@@ -19,7 +20,6 @@ type FieldErrors = Partial<Record<keyof WishFormData, string>>;
 type SubmitStatus = "idle" | "submitting" | "success" | "error";
 
 const EMPTY_FORM: WishFormData = { name: "", message: "", attendance: "", guestCount: "1" };
-const SUBMISSION_TIMEOUT_MS = 25_000;
 
 function getFieldError(field: keyof WishFormData, value: string) {
   const trimmedValue = value.trim();
@@ -43,6 +43,10 @@ export function WishesPanel({ message, onWishSubmitted }: WishesPanelProps) {
   const [formData, setFormData] = useState<WishFormData>(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitStatus, setSubmitStatus] = useState<SubmitStatus>("idle");
+  const [publishedWish, setPublishedWish] = useState(false);
+  const pendingRef = useRef(false);
+  const requestRef = useRef<AbortController | null>(null);
+  useEffect(() => () => requestRef.current?.abort(), []);
 
   const updateField = (field: keyof WishFormData, value: string) => {
     setFormData((current) => ({ ...current, [field]: value }));
@@ -60,7 +64,7 @@ export function WishesPanel({ message, onWishSubmitted }: WishesPanelProps) {
 
   const submitWish = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitStatus === "submitting") return;
+    if (pendingRef.current) return;
     const errors: FieldErrors = {
       name: getFieldError("name", formData.name) || undefined,
       message: getFieldError("message", formData.message) || undefined,
@@ -78,23 +82,31 @@ export function WishesPanel({ message, onWishSubmitted }: WishesPanelProps) {
       return;
     }
 
+    pendingRef.current = true;
     setSubmitStatus("submitting");
     const controller = new AbortController();
+    requestRef.current = controller;
     const timeoutId = window.setTimeout(
       () => controller.abort(),
       SUBMISSION_TIMEOUT_MS,
     );
     try {
       const form = new FormData(event.currentTarget);
+      const payload = {
+        name: formData.name.trim(),
+        message: formData.message.trim(),
+        attendance: formData.attendance,
+        guestCount: formData.attendance === "attending" ? Number(formData.guestCount) : 0,
+      };
+      const submissionId = await getSubmissionId(payload);
+      if (controller.signal.aborted) throw new Error("Submission cancelled");
       const response = await fetch(apiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
-          name: formData.name.trim(),
-          message: formData.message.trim(),
-          attendance: formData.attendance,
-          guestCount: formData.attendance === "attending" ? Number(formData.guestCount) : 0,
+          ...payload,
+          submissionId,
           website: String(form.get("website") || ""),
         }),
       });
@@ -102,9 +114,12 @@ export function WishesPanel({ message, onWishSubmitted }: WishesPanelProps) {
         success: boolean;
         data?: Wish;
         rsvpSaved?: boolean;
+        submissionId?: string;
+        protocol?: string;
         error?: string;
       };
-      if (!response.ok || !result.success || !result.rsvpSaved) {
+      if (!response.ok || result.success !== true || result.rsvpSaved !== true
+        || result.submissionId !== submissionId || result.protocol !== IDEMPOTENCY_PROTOCOL) {
         throw new Error(result.error || "Ucapan tidak dapat dihantar");
       }
       const submittedWish = result.data;
@@ -112,6 +127,7 @@ export function WishesPanel({ message, onWishSubmitted }: WishesPanelProps) {
         addWish(submittedWish);
       }
       setFormData(EMPTY_FORM);
+      setPublishedWish(Boolean(submittedWish?.message));
       setSubmitStatus("success");
       if (submittedWish?.message) {
         onWishSubmitted?.();
@@ -120,6 +136,7 @@ export function WishesPanel({ message, onWishSubmitted }: WishesPanelProps) {
       setSubmitStatus("error");
     } finally {
       window.clearTimeout(timeoutId);
+      pendingRef.current = false;
     }
   };
 
@@ -247,12 +264,12 @@ export function WishesPanel({ message, onWishSubmitted }: WishesPanelProps) {
         <div className="wish-feedback" aria-live="polite">
           {submitStatus === "success" ? (
             <p className="is-success">
-              RSVP berjaya disimpan. Ucapan anda dipaparkan di bahagian Ucapan Tetamu pada akhir jemputan.
+              RSVP berjaya disimpan.{publishedWish ? " Ucapan anda dipaparkan di bahagian Ucapan Tetamu pada akhir jemputan." : " Terima kasih atas pengesahan anda."}
             </p>
           ) : null}
           {submitStatus === "error" ? (
             <p className="is-error">
-              RSVP dan ucapan tidak dapat disahkan. Cuba lagi atau hubungi pengantin.
+              RSVP dan ucapan tidak dapat disahkan. Cuba lagi dengan maklumat yang sama untuk mengelakkan pendua, atau hubungi pengantin.
             </p>
           ) : null}
         </div>

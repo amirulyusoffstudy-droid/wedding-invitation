@@ -1,10 +1,11 @@
-import { isValidRsvp, type Rsvp } from "../shared/rsvp.js";
+import { IDEMPOTENCY_PROTOCOL, isSubmissionId, isValidRsvp, type Rsvp } from "../shared/rsvp.js";
 
 const GOOGLE_SCRIPT_URL = process.env.GOOGLE_WISHES_SCRIPT_URL;
 const GOOGLE_WRITE_SECRET = process.env.GOOGLE_WISHES_WRITE_SECRET;
-const IS_LOCAL_DEVELOPMENT = process.env.VERCEL_ENV === "development"
-  || process.env.NODE_ENV === "development";
-const STORAGE_MODE = IS_LOCAL_DEVELOPMENT ? "mock" : process.env.WISHES_STORAGE_MODE || "google";
+const IS_LOCAL_DEVELOPMENT = process.env.VERCEL_ENV !== "production"
+  && (process.env.VERCEL_ENV === "development" || process.env.NODE_ENV === "development");
+const STORAGE_MODE = process.env.VERCEL_ENV === "production" ? "google"
+  : IS_LOCAL_DEVELOPMENT ? "mock" : process.env.WISHES_STORAGE_MODE || "google";
 const MAX_NAME_LENGTH = 80;
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_RELATIONSHIP_LENGTH = 80;
@@ -27,8 +28,11 @@ interface Wish {
 interface UpstreamResponse {
   success?: boolean;
   data?: unknown;
-  capabilities?: { rsvp?: boolean };
+  capabilities?: { rsvp?: boolean; idempotency?: string };
   rsvpSaved?: boolean;
+  submissionId?: string;
+  protocol?: string;
+  errorCode?: string;
 }
 
 class PublicApiError extends Error {
@@ -58,6 +62,12 @@ let mockWishes: Wish[] = [
   },
 ];
 let mockRsvps: Array<Rsvp & { name: string; createdAt: string }> = [];
+const mockReceipts = new Map<string, { fingerprint: string; response: object }>();
+const PUBLIC_CACHE_MS = 30_000;
+let publicCache: { data: Wish[]; expiresAt: number } | null = null;
+let publicRead: Promise<Wish[]> | null = null;
+let capabilityExpiresAt = 0;
+let capabilityRead: Promise<void> | null = null;
 
 function isOriginAllowed(request: Request) {
   const origin = request.headers.get("Origin");
@@ -76,10 +86,12 @@ function responseHeaders(request: Request, cacheControl = "no-store") {
   return headers;
 }
 
-function jsonResponse(request: Request, body: unknown, status = 200) {
+function jsonResponse(request: Request, body: unknown, status = 200, cacheControl = "no-store", extraHeaders?: Record<string, string>) {
+  const headers = responseHeaders(request, cacheControl);
+  Object.entries(extraHeaders || {}).forEach(([key, value]) => headers.set(key, value));
   return new Response(JSON.stringify(body), {
     status,
-    headers: responseHeaders(request),
+    headers,
   });
 }
 
@@ -121,10 +133,12 @@ function getGoogleScriptUrl() {
   return url;
 }
 
-async function requestGoogleScript(init?: RequestInit) {
-  const response = await fetch(getGoogleScriptUrl(), {
+async function requestGoogleScript(init?: RequestInit, capabilitiesOnly = false) {
+  const url = getGoogleScriptUrl();
+  if (capabilitiesOnly) url.searchParams.set("capabilities", "1");
+  const response = await fetch(url, {
     redirect: "follow",
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(init?.method === "POST" ? 20_000 : 5_000),
     ...init,
   });
   if (!response.ok) throw new Error(`Google Apps Script returned ${response.status}`);
@@ -142,10 +156,23 @@ async function parseJsonBody(request: Request) {
     throw new PublicApiError(413, "Permintaan terlalu besar.");
   }
 
-  const rawBody = await request.text();
-  if (new TextEncoder().encode(rawBody).byteLength > MAX_REQUEST_BYTES) {
-    throw new PublicApiError(413, "Permintaan terlalu besar.");
+  const reader = request.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_REQUEST_BYTES) {
+      await reader.cancel();
+      throw new PublicApiError(413, "Permintaan terlalu besar.");
+    }
+    chunks.push(value);
   }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  chunks.forEach((chunk) => { bytes.set(chunk, offset); offset += chunk.length; });
+  const rawBody = new TextDecoder().decode(bytes);
 
   try {
     const parsed = JSON.parse(rawBody) as unknown;
@@ -163,26 +190,48 @@ async function listWishes(request: Request) {
     if (STORAGE_MODE === "mock") {
       return jsonResponse(request, { success: true, data: mockWishes.slice(0, MAX_PUBLIC_WISHES) });
     }
-    const upstream = await requestGoogleScript();
-    if (!upstream.success || !Array.isArray(upstream.data)) throw new Error("Invalid response");
-    const wishes = upstream.data
-      .map(normalizeWish)
-      .filter((wish): wish is Wish => wish !== null)
-      .slice(0, MAX_PUBLIC_WISHES);
-    return jsonResponse(request, { success: true, data: wishes });
+    if (!publicCache || publicCache.expiresAt <= Date.now()) {
+      publicRead ??= requestGoogleScript().then((upstream) => {
+        if (!upstream.success || !Array.isArray(upstream.data)) throw new Error("Invalid response");
+        const data = upstream.data.map(normalizeWish).filter((wish): wish is Wish => wish !== null).slice(0, MAX_PUBLIC_WISHES);
+        publicCache = { data, expiresAt: Date.now() + PUBLIC_CACHE_MS };
+        return data;
+      }).finally(() => { publicRead = null; });
+      await publicRead;
+    }
+    return jsonResponse(request, { success: true, data: publicCache!.data }, 200, "public, max-age=15, stale-while-revalidate=30", {
+      "Vercel-CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=30",
+    });
   } catch {
+    if (publicCache && Date.now() - publicCache.expiresAt < 300_000) {
+      return jsonResponse(request, { success: true, data: publicCache.data, stale: true });
+    }
     return jsonResponse(request, { success: false, error: "Ucapan belum dapat dimuatkan." }, 502);
   }
 }
 
+async function requireIdempotentAdapter() {
+  if (process.env.WISHES_ADAPTER_PROTOCOL !== IDEMPOTENCY_PROTOCOL) {
+    throw new PublicApiError(503, "RSVP sedang diselenggara. Sila hubungi pengantin.");
+  }
+  if (capabilityExpiresAt > Date.now()) return;
+  capabilityRead ??= requestGoogleScript(undefined, true).then((upstream) => {
+    if (upstream.success !== true || upstream.capabilities?.rsvp !== true
+      || upstream.capabilities.idempotency !== IDEMPOTENCY_PROTOCOL) {
+      throw new PublicApiError(503, "RSVP sedang diselenggara. Sila hubungi pengantin.");
+    }
+    capabilityExpiresAt = Date.now() + 300_000;
+  }).finally(() => { capabilityRead = null; });
+  await capabilityRead;
+}
+
 async function createWish(request: Request) {
+  const requestId = crypto.randomUUID();
+  const started = Date.now();
   try {
     const body = await parseJsonBody(request);
     if (cleanSingleLine(body.website)) {
-      return jsonResponse(request, {
-        success: true,
-        data: { id: "accepted", name: "Tetamu", message: "Diterima", createdAt: new Date().toISOString() },
-      });
+      throw new PublicApiError(400, "Permintaan tidak sah.");
     }
 
     const name = cleanSingleLine(body.name);
@@ -198,8 +247,17 @@ async function createWish(request: Request) {
       || relationship.length > MAX_RELATIONSHIP_LENGTH) {
       throw new PublicApiError(400, "Ucapan melebihi had aksara.");
     }
+    if (!isSubmissionId(body.submissionId)) throw new PublicApiError(400, "ID penghantaran tidak sah. Muat semula borang.");
+    const submissionId = body.submissionId.toLowerCase();
+    const payload = { name, message, relationship, ...(hasRsvp ? rsvp : {}) };
 
     if (STORAGE_MODE === "mock") {
+      const fingerprint = JSON.stringify(payload);
+      const previous = mockReceipts.get(submissionId);
+      if (previous) {
+        if (previous.fingerprint !== fingerprint) throw new PublicApiError(409, "Maklumat penghantaran telah berubah.");
+        return jsonResponse(request, previous.response, 201);
+      }
       const wish: Wish = {
         id: `mock-wish-${crypto.randomUUID()}`,
         name,
@@ -211,30 +269,34 @@ async function createWish(request: Request) {
       if (hasRsvp && isValidRsvp(rsvp)) {
         mockRsvps = [{ ...rsvp, name, createdAt: wish.createdAt }, ...mockRsvps].slice(0, 5000);
       }
-      return jsonResponse(request, { success: true, data: message ? wish : undefined, rsvpSaved: hasRsvp }, 201);
+      const response = { success: true, data: message ? wish : undefined, rsvpSaved: hasRsvp, submissionId, protocol: IDEMPOTENCY_PROTOCOL };
+      mockReceipts.set(submissionId, { fingerprint, response });
+      return jsonResponse(request, response, 201);
     }
 
     if (!GOOGLE_WRITE_SECRET) throw new Error("Guestbook write secret is not configured");
-    if (hasRsvp) {
-      const capabilities = await requestGoogleScript();
-      if (!capabilities.success || !capabilities.capabilities?.rsvp) {
-        throw new Error("RSVP storage adapter must be updated before accepting submissions");
-      }
-    }
+    await requireIdempotentAdapter();
     const upstream = await requestGoogleScript({
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, message, relationship,
-        ...(hasRsvp ? rsvp : {}), writeSecret: GOOGLE_WRITE_SECRET }),
+      body: JSON.stringify({ ...payload, submissionId, writeSecret: GOOGLE_WRITE_SECRET }),
     });
+    if (!upstream.success && (upstream.errorCode === "busy" || upstream.errorCode === "rate_limited")) {
+      return jsonResponse(request, { success: false, error: "Sistem sibuk. Cuba lagi dengan maklumat yang sama sebentar lagi." }, 429, "no-store", { "Retry-After": "10" });
+    }
+    if (!upstream.success && upstream.errorCode === "id_conflict") throw new PublicApiError(409, "Maklumat penghantaran telah berubah. Sila hubungi pengantin.");
     const wish = normalizeWish(upstream.data);
-    if (!upstream.success || (message && !wish) || (hasRsvp && !upstream.rsvpSaved)) throw new Error("Invalid response");
-    return jsonResponse(request, { success: true, data: wish || undefined, rsvpSaved: upstream.rsvpSaved }, 201);
+    if (upstream.success !== true || (message && (!wish || wish.name !== name || wish.message !== message))
+      || (hasRsvp && upstream.rsvpSaved !== true)
+      || upstream.submissionId !== submissionId || upstream.protocol !== IDEMPOTENCY_PROTOCOL) throw new Error("Invalid acknowledgement");
+    publicCache = null;
+    return jsonResponse(request, { success: true, data: wish || undefined, rsvpSaved: upstream.rsvpSaved, submissionId, protocol: upstream.protocol }, 201);
   } catch (error) {
     if (error instanceof PublicApiError) {
       return jsonResponse(request, { success: false, error: error.message }, error.status);
     }
-    return jsonResponse(request, { success: false, error: "Ucapan tidak dapat dihantar." }, 502);
+    console.warn("rsvp_upstream_failure", { requestId, elapsedMs: Date.now() - started, reason: error instanceof Error ? error.name : "UnknownError" });
+    return jsonResponse(request, { success: false, error: "RSVP belum dapat disahkan. Cuba lagi dengan maklumat yang sama atau hubungi pengantin.", requestId }, 502);
   }
 }
 

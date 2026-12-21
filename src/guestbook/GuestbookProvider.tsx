@@ -26,7 +26,7 @@ export function GuestbookProvider({ apiUrl, enabled = true, children }: Guestboo
     async function load() {
       setStatus("loading");
       try {
-        const response = await fetch(apiUrl, { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(apiUrl, { signal: controller.signal, cache: "default" });
         const result = await response.json() as { success: boolean; data?: Wish[] };
         if (!response.ok || !result.success || !Array.isArray(result.data)) {
           throw new Error("Guestbook unavailable");

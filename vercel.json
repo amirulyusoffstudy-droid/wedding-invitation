@@ -4,7 +4,20 @@
   "devCommand": "node scripts/vercel-vite-dev.mjs",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": { "api/wishes.ts": { "maxDuration": 30 } },
   "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+    },
+    {
+      "source": "/sound/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+    },
     {
       "source": "/(.*)",
       "headers": [

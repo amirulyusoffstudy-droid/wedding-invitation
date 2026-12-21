@@ -6,6 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WishesPanel as RsvpForm } from "./WishesPanel";
 import { GuestbookProvider } from "../guestbook/GuestbookProvider";
 import { GuestbookSection } from "./GuestbookSection";
+import { IDEMPOTENCY_PROTOCOL } from "../../shared/rsvp";
+
+const SUBMISSION_ID = "7f36c539-169a-4d52-9d35-21f04ef45af3";
+vi.mock("../utils/submission", () => ({ getSubmissionId: async () => "7f36c539-169a-4d52-9d35-21f04ef45af3" }));
 
 function WishesPanel({ apiUrl, message }: { apiUrl: string; message: string }) {
   return <GuestbookProvider apiUrl={apiUrl}><RsvpForm message={message} /><GuestbookSection /></GuestbookProvider>;
@@ -65,7 +69,7 @@ describe("WishesPanel", () => {
   it("submits attendance and ucapan once and displays the returned wish", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(Response.json({ success: true, data: [] }))
-      .mockResolvedValueOnce(Response.json({ success: true, rsvpSaved: true, data: {
+      .mockResolvedValueOnce(Response.json({ success: true, rsvpSaved: true, submissionId: SUBMISSION_ID, protocol: IDEMPOTENCY_PROTOCOL, data: {
         id: "wish-new", name: "Guest", message: "Selamat pengantin baru!", createdAt: "2026-10-15",
       } }));
     const container = document.createElement("div");
@@ -105,7 +109,7 @@ describe("WishesPanel", () => {
   it("records a decline with zero guests and allows an empty wish", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(Response.json({ success: true, data: [] }))
-      .mockResolvedValueOnce(Response.json({ success: true, rsvpSaved: true }));
+      .mockResolvedValueOnce(Response.json({ success: true, rsvpSaved: true, submissionId: SUBMISSION_ID, protocol: IDEMPOTENCY_PROTOCOL }));
     const container = document.createElement("div");
     document.body.append(container);
     containers.push(container);
