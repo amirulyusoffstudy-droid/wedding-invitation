@@ -18,6 +18,8 @@ import { WishesPanel } from "./components/WishesPanel";
 import { GuestbookSection } from "./components/GuestbookSection";
 import { GuestbookProvider } from "./guestbook/GuestbookProvider";
 import { downloadCalendar } from "./utils/calendar";
+import { OpeningCover } from "./components/OpeningCover";
+import pagesBackground from "./assets/optimized/pages.webp";
 
 type PanelName = "contact" | "location" | "gift" | "rsvp";
 const isConfigured = (value: string) =>
@@ -75,8 +77,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (opened) void playMusic();
-  }, [opened, playMusic]);
+    if (opened && !opening) void playMusic();
+  }, [opened, opening, playMusic]);
 
   useEffect(() => {
     if (!opened || !shouldFocusInvitationRef.current) return;
@@ -89,6 +91,8 @@ export default function App() {
 
   const openInvitation = () => {
     if (opening) return;
+    const nextBackground = new Image();
+    nextBackground.src = pagesBackground;
     void playMusic();
     setOpening(true);
     const openDelay = window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -157,7 +161,7 @@ export default function App() {
           ref={audioRef}
           src={wedding.music.src}
           loop={wedding.music.loop}
-          preload="metadata"
+          preload="none"
           onPlay={() => setMusicPlaying(true)}
           onPause={() => setMusicPlaying(false)}
           onEnded={() => setMusicPlaying(false)}
@@ -165,7 +169,7 @@ export default function App() {
       ) : null}
 
       {!opened && (
-        <div className={`opening-cover ${opening ? "is-opening" : ""}`}>
+        <OpeningCover opening={opening}>
           <div className="opening-card">
             <div className="opening-heading">
               <i>Majlis Raikan</i>
@@ -178,16 +182,18 @@ export default function App() {
               <span>Muhammad</span>
               <span>Amirul</span>
             </div>
-            <div className="opening-details" aria-label="Tarikh dan lokasi majlis">
-              <time dateTime="2026-12-26">26 . 12 . 2026</time>
-              <span>Inap D’Bondang Resort,</span>
-              <em>#AmiruLamarErni</em>
+            <div className="opening-footer">
+              <div className="opening-details" aria-label="Tarikh dan lokasi majlis">
+                <time dateTime="2026-12-26">26 . 12 . 2026</time>
+                <span>Inap D’Bondang Resort,</span>
+                <em>#AmiruLamarErni</em>
+              </div>
+              <button onClick={openInvitation} disabled={opening}>
+                Buka Jemputan <Heart aria-hidden="true" />
+              </button>
             </div>
-            <button onClick={openInvitation} disabled={opening}>
-              Buka Jemputan <Heart aria-hidden="true" />
-            </button>
           </div>
-        </div>
+        </OpeningCover>
       )}
 
       <main
@@ -197,13 +203,17 @@ export default function App() {
         inert={!opened || panel !== null}
         tabIndex={-1}
       >
-        <InvitationPages
-          onShare={() => void share()}
-          onSaveDate={() => {
-            if (!downloadCalendar()) showToast("Kalendar belum dapat dijana");
-          }}
-        />
-        <GuestbookSection />
+        {opened && (
+          <>
+            <InvitationPages
+              onShare={() => void share()}
+              onSaveDate={() => {
+                if (!downloadCalendar()) showToast("Kalendar belum dapat dijana");
+              }}
+            />
+            <GuestbookSection />
+          </>
+        )}
       </main>
 
       {opened && (
@@ -319,6 +329,8 @@ export default function App() {
                   <img
                     src={account.duitNowQr}
                     alt={`Kod QR DuitNow ${account.label}`}
+                    loading="lazy"
+                    decoding="async"
                   />
                 ) : (
                   <div className="qr-empty">Kod QR akan ditambah kemudian</div>

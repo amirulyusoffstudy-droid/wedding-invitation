@@ -1,39 +1,13 @@
-import { useEffect, useState } from "react";
 import { CalendarDays, Heart } from "lucide-react";
 import { wedding } from "../data/wedding";
+import { Countdown } from "./Countdown";
 
 interface InvitationPagesProps {
   onSaveDate: () => void;
   onShare: () => void;
 }
 
-const weddingStartTime = new Date("2026-12-26T11:00:00+08:00").getTime();
-
-function getCountdownParts() {
-  const totalSeconds = Math.max(0, Math.floor((weddingStartTime - Date.now()) / 1000));
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  return { days, hours, minutes, seconds };
-}
-
-function padTime(value: number) {
-  return value.toString().padStart(2, "0");
-}
-
 export function InvitationPages({ onSaveDate }: InvitationPagesProps) {
-  const [countdown, setCountdown] = useState(getCountdownParts);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setCountdown(getCountdownParts());
-    }, 1000);
-
-    return () => window.clearInterval(timer);
-  }, []);
-
   return (
     <>
       <section
@@ -134,27 +108,7 @@ export function InvitationPages({ onSaveDate }: InvitationPagesProps) {
           <Heart className="prayer-heart" aria-hidden="true" />
           <strong className="closing-names">{wedding.couple.shortNames}</strong>
           <span>Terima kasih</span>
-          <div className="countdown-panel" aria-label="Countdown menuju majlis">
-            <p>Menuju Cinta Abadi</p>
-            <div className="countdown-grid" aria-live="polite">
-              <span>
-                <strong>{countdown.days}</strong>
-                <small>hari</small>
-              </span>
-              <span>
-                <strong>{padTime(countdown.hours)}</strong>
-                <small>jam</small>
-              </span>
-              <span>
-                <strong>{padTime(countdown.minutes)}</strong>
-                <small>minit</small>
-              </span>
-              <span>
-                <strong>{padTime(countdown.seconds)}</strong>
-                <small>saat</small>
-              </span>
-            </div>
-          </div>
+          <Countdown />
         </div>
       </section>
     </>

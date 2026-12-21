@@ -26,7 +26,7 @@
   overflow: hidden;
   background: var(--design-d-paper);
   overscroll-behavior: none;
-  touch-action: none;
+  touch-action: pan-y pinch-zoom;
 }
 
 html:has(.opening-cover),
@@ -35,17 +35,20 @@ body:has(.opening-cover) {
 }
 
 .design-d .opening-card {
+  --opening-details-top: 78.4%;
+  --opening-button-top: 88.4%;
   position: relative;
   top: auto;
   left: auto;
-  width: 100%;
-  max-width: none;
+  width: min(100%, 680px);
+  max-width: 680px;
   height: 100%;
   min-height: 0;
-  margin: 0;
+  margin: 0 auto;
   overflow: hidden;
   background: none;
   transform: none;
+  container-type: inline-size;
 }
 
 .design-d .opening-card::before {
@@ -54,7 +57,7 @@ body:has(.opening-cover) {
   z-index: 0;
   content: "";
   background:
-    url("../assets/WEDDING CARD ERNI & AMIRUL 4.png") center top / cover
+    url("../assets/optimized/opening.webp") center top / cover
       no-repeat;
 }
 
@@ -71,6 +74,7 @@ body:has(.opening-cover) {
   text-align: center;
   transform: translateX(-50%);
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  overflow-wrap: anywhere;
 }
 
 .design-d .opening-heading {
@@ -78,7 +82,7 @@ body:has(.opening-cover) {
   gap: 2px;
   font-family:
     "Cormorant Garamond Variable", "Cormorant Garamond", Georgia, serif;
-  font-size: clamp(1.05rem, 4.35vw, 2.1rem);
+  font-size: clamp(1.05rem, 4.35cqw, 2.1rem);
   font-weight: 500;
   letter-spacing: 0.48em;
   line-height: 1.16;
@@ -103,7 +107,7 @@ body:has(.opening-cover) {
   width: min(66%, 430px);
   gap: 0;
   font-family: "Allura", cursive;
-  font-size: clamp(2.05rem, 8.75vw, 4rem);
+  font-size: clamp(2.05rem, 8.75cqw, 4rem);
   font-weight: 400;
   line-height: 1.18;
   justify-items: center;
@@ -121,11 +125,11 @@ body:has(.opening-cover) {
 }
 
 .design-d .opening-details {
-  top: 78.4%;
+  top: var(--opening-details-top);
   gap: 2px;
   font-family:
     "Cormorant Garamond Variable", "Cormorant Garamond", Georgia, serif;
-  font-size: clamp(0.82rem, 3.2vw, 1.32rem);
+  font-size: clamp(0.82rem, 3.2cqw, 1.32rem);
   font-weight: 500;
   line-height: 1.02;
 }
@@ -141,7 +145,7 @@ body:has(.opening-cover) {
   margin-top: 8px;
   color: #df4f69;
   font-family: "Allura", cursive;
-  font-size: clamp(1.28rem, 5.5vw, 2.55rem);
+  font-size: clamp(1.28rem, 5.5cqw, 2.55rem);
   font-style: normal;
   font-weight: 400;
   line-height: 1;
@@ -151,14 +155,14 @@ body:has(.opening-cover) {
   position: absolute;
   left: 50%;
   z-index: 1;
-  top: 88.4%;
+  top: max(var(--opening-button-top), var(--opening-button-min-top, 0px));
   bottom: auto;
   width: min(58%, 330px);
   min-height: 44px;
   border-radius: 999px;
   background: rgba(217, 90, 115, 0.92);
   box-shadow: 0 14px 28px rgba(83, 58, 43, 0.18);
-  font-size: clamp(0.74rem, 2.35vw, 0.86rem);
+  font-size: clamp(0.74rem, 2.35cqw, 0.86rem);
   letter-spacing: 0.02em;
   transform: translateX(-50%);
 }
@@ -167,12 +171,62 @@ body:has(.opening-cover) {
   transform: translateX(-50%) translateY(-1px);
 }
 
+.design-d .opening-footer {
+  display: contents;
+}
+
 @media (max-height: 780px) {
+  .design-d .opening-card {
+    --opening-button-top: 88.6%;
+  }
+
   .design-d .opening-card button {
-    top: 88.6%;
     min-height: 38px;
     font-size: 0.78rem;
   }
+}
+
+.design-d .opening-cover.is-reflowing {
+  overflow-y: auto;
+}
+
+.design-d .is-reflowing .opening-card {
+  display: grid;
+  grid-template-rows: auto minmax(min-content, 1fr) auto;
+  justify-items: center;
+  gap: 24px;
+  height: auto;
+  min-height: 100%;
+  padding-block: max(24px, 7.45svh) max(16px, 6.4svh);
+  overflow: visible;
+}
+
+.design-d .is-reflowing .opening-heading,
+.design-d .is-reflowing .opening-monogram,
+.design-d .is-reflowing .opening-footer,
+.design-d .is-reflowing .opening-details,
+.design-d .is-reflowing .opening-card button {
+  position: relative;
+  top: auto;
+  bottom: auto;
+  left: auto;
+  transform: none;
+}
+
+.design-d .is-reflowing .opening-footer {
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: clamp(12px, 2.86svh, 26px);
+  width: 100%;
+}
+
+.design-d .is-reflowing .opening-card button:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+.design-d .is-reflowing .opening-monogram {
+  align-self: center;
 }
 
 .design-d main {
@@ -207,12 +261,11 @@ body:has(.opening-cover) {
   position: relative;
   width: min(100vw, 680px);
   min-height: auto;
-  aspect-ratio: 1240 / 1754;
   margin: 0 auto;
   padding: 0;
-  overflow: hidden;
+  overflow: visible;
   background:
-    url("../assets/WEDDING CARD ERNI & AMIRUL 3.png") center top / 100% auto
+    url("../assets/optimized/pages.webp") center top / 100% auto
       no-repeat;
   border-bottom: 0;
   color: #1f1b17;
@@ -220,11 +273,13 @@ body:has(.opening-cover) {
 }
 
 .design-d-invitation-page {
-  aspect-ratio: 1240 / 1500;
+  min-height: calc(min(100vw, 680px) * 1.209677);
+  padding-block: calc(min(100vw, 680px) * 0.22863) 24px;
 }
 
 .design-d-details-page {
-  aspect-ratio: 1240 / 1580;
+  min-height: calc(min(100vw, 680px) * 1.274194);
+  padding-block: calc(min(100vw, 680px) * 0.10958) 24px;
 }
 
 .design-d-card-page + .design-d-card-page::before,
@@ -268,20 +323,13 @@ body:has(.opening-cover) {
 }
 
 .design-d-card-content {
-  position: absolute;
-  left: 50%;
+  position: relative;
+  left: auto;
   z-index: 2;
   width: 74%;
   max-width: 470px;
-  transform: translateX(-50%);
-}
-
-.design-d-invitation-page .design-d-card-content {
-  top: 18.9%;
-}
-
-.design-d-details-page .design-d-card-content {
-  top: 13.4%;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
 }
 
 .design-d-salam,
@@ -465,28 +513,28 @@ body:has(.opening-cover) {
 .design-d .prayer-page {
   display: block;
   width: min(100vw, 680px);
-  min-height: auto;
-  aspect-ratio: 1240 / 1650;
+  min-height: calc(min(100vw, 680px) * 1.330645);
   margin: 0 auto;
-  padding: 0;
-  overflow: hidden;
+  padding: calc(min(100vw, 680px) * 0.218226) 0 32px;
+  overflow: visible;
   background:
-    url("../assets/WEDDING CARD ERNI & AMIRUL 3.png") center top / 100% auto
+    url("../assets/optimized/pages.webp") center top / 100% auto
       no-repeat;
   border-bottom: 0;
 }
 
 .design-d .prayer-page .closing-vellum {
-  position: absolute;
-  top: 16.4%;
-  left: 50%;
+  position: relative;
+  top: auto;
+  left: auto;
   z-index: 2;
   width: 74%;
   max-width: 470px;
   padding: 0;
   background: transparent;
   box-shadow: none;
-  transform: translateX(-50%);
+  margin-inline: auto;
+  transform: none;
 }
 
 .design-d .prayer-page .arabic {
@@ -616,12 +664,8 @@ body:has(.opening-cover) {
     width: 72%;
   }
 
-  .design-d-invitation-page .design-d-card-content {
-    top: 18.2%;
-  }
-
-  .design-d-details-page .design-d-card-content {
-    top: 12.8%;
+  .design-d-invitation-page {
+    padding-top: calc(min(100vw, 680px) * 0.22016);
   }
 
   .design-d-salam {
@@ -660,8 +704,11 @@ body:has(.opening-cover) {
   }
 
   .design-d .prayer-page .closing-vellum {
-    top: 15.6%;
     width: 72%;
+  }
+
+  .design-d .prayer-page {
+    padding-top: calc(min(100vw, 680px) * 0.207581);
   }
 
   .design-d .prayer-page .prayer {
@@ -681,7 +728,6 @@ body:has(.opening-cover) {
 }
 
 .design-d .design-d-details-page .design-d-card-content {
-  top: 8.6%;
   width: 72%;
 }
 

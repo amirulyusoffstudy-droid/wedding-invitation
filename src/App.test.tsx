@@ -53,6 +53,9 @@ describe("App invitation opening", () => {
   it("moves focus to the invitation after the cover opens", async () => {
     const root = createRoot(container);
     await act(async () => root.render(<App />));
+    expect(container.querySelector(".invite-page")).toBeNull();
+    expect(container.querySelector(".countdown-panel")).toBeNull();
+    expect(container.querySelector("audio")?.getAttribute("preload")).toBe("none");
 
     const openButton = [...container.querySelectorAll("button")].find(
       (button) => button.textContent?.includes("Buka Jemputan"),

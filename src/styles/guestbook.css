@@ -2,7 +2,7 @@
   position: relative;
   width: 100%;
   padding: clamp(48px, 10vw, 72px) 10% 48px;
-  background: var(--design-d-paper) url("../assets/WEDDING CARD ERNI & AMIRUL 3.png") center top / 100% auto repeat-y;
+  background: var(--design-d-paper) url("../assets/optimized/pages.webp") center top / 100% auto repeat-y;
   color: var(--design-d-green);
   font-family: "Cormorant Garamond Variable", "Cormorant Garamond", Georgia, serif;
   text-align: center;

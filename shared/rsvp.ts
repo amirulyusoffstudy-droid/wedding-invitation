@@ -6,6 +6,13 @@ export interface Rsvp {
 }
 
 export const MAX_GUEST_COUNT = 3;
+export const IDEMPOTENCY_PROTOCOL = "timestamp-note-v1";
+export const SUBMISSION_TIMEOUT_MS = 35_000;
+
+export function isSubmissionId(value: unknown): value is string {
+  return typeof value === "string"
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
 
 export function isValidRsvp(value: unknown): value is Rsvp {
   if (!value || typeof value !== "object") return false;
