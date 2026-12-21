@@ -95,17 +95,17 @@ export const wedding = {
     accounts: [
       {
         label: "Pengantin Perempuan",
-        bank: "BANK ISLAM",
+        bank: "AEON BANK",
         accountHolder: "Erni Alysya",
-        accountNumber: "12056022877996",
-        duitNowQr: publicAsset("qr-erni.jpeg"),
+        accountNumber: "9988696371458",
+        duitNowQr: publicAsset("QR-LATEST-ERNI.jpeg"),
       },
       {
         label: "Pengantin Lelaki",
-        bank: "BANK ISLAM",
+        bank: "AEON BANK",
         accountHolder: "Muhammad Amirul",
-        accountNumber: "14041020740704",
-        duitNowQr: publicAsset("qr-amirul.jpeg"),
+        accountNumber: "9988872517798",
+        duitNowQr: publicAsset("QR-LATEST-AMIRUL.jpeg"),
       },
     ],
   },
