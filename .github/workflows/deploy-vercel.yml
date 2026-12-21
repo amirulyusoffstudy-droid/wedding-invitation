@@ -1,0 +1,125 @@
+name: Deploy to Vercel
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: Deploy the selected main commit to erni-amirul.vercel.app
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wedding-vercel-production
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Verify release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require main and production confirmation
+        env:
+          SELECTED_REF: ${{ github.ref }}
+          CONFIRMED: ${{ inputs.confirm_production }}
+        run: |
+          test "$SELECTED_REF" = refs/heads/main || { echo 'Production releases must run from main.'; exit 1; }
+          test "$CONFIRMED" = true || { echo 'Confirm production deployment before running this workflow.'; exit 1; }
+
+      - name: Checkout selected commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+      - name: Run approved dependency script
+        run: npm rebuild esbuild
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Application tests
+        run: npm test -- --maxWorkers=2
+      - name: Deployment verification tests
+        run: node --test scripts/test-deployment-verification.mjs
+      - name: Production build
+        run: npm run build
+
+  deploy:
+    name: Deploy verified main commit
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://erni-amirul.vercel.app
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install application dependencies
+        run: npm ci --ignore-scripts
+      - name: Run approved dependency script
+        run: npm rebuild esbuild
+      - name: Install pinned Vercel CLI
+        run: npm install --global vercel@69.6.1
+
+      - name: Build, deploy, and verify production
+        env:
+          VERCEL_TOKEN: ${{ secrets.DEPLOYVERCEL }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_TELEMETRY_DISABLED: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$VERCEL_TOKEN" || { echo 'Missing deployvercel GitHub secret.'; exit 1; }
+          test -n "$VERCEL_ORG_ID" || { echo 'Missing VERCEL_ORG_ID variable.'; exit 1; }
+          test "$VERCEL_PROJECT_ID" = prj_CBstlI9EgxUwMHIIkZtFHNgKh5EP || { echo 'VERCEL_PROJECT_ID variable must target the existing erni-amirul project.'; exit 1; }
+
+          vercel pull --yes --environment=production --scope amirulysoff
+          vercel build --prod --scope amirulysoff
+          vercel deploy --prebuilt --prod --yes --skip-domain --json --scope amirulysoff \
+            --meta "githubCommitSha=$GITHUB_SHA" --meta githubCommitRef=main \
+            > "$RUNNER_TEMP/vercel-deployment.json"
+
+          deployment_url=$(node scripts/deployment-verification.mjs deployment "$RUNNER_TEMP/vercel-deployment.json")
+          vercel curl / --deployment "$deployment_url" -- --fail --silent --show-error \
+            > "$RUNNER_TEMP/vercel-home.html"
+          node scripts/deployment-verification.mjs homepage .vercel/output/static/index.html \
+            --file "$RUNNER_TEMP/vercel-home.html"
+
+          vercel alias set "$deployment_url" erni-amirul.vercel.app --scope amirulysoff
+          node scripts/deployment-verification.mjs homepage .vercel/output/static/index.html \
+            --url https://erni-amirul.vercel.app
+
+          {
+            echo '### Wedding invitation deployed'
+            echo "Commit: \`$GITHUB_SHA\`"
+            echo "Deployment: $deployment_url"
+            echo 'Live: https://erni-amirul.vercel.app'
+            echo 'Homepage asset versions verified. No RSVP submissions or Sheet writes performed.'
+          } >> "$GITHUB_STEP_SUMMARY"
