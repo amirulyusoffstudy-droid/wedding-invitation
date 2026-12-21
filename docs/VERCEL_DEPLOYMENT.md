@@ -35,6 +35,8 @@ During setup on 22 December 2026, the existing lockfile audit reported 13 develo
 
 These are build and read-only HTTP/content checks, not proof of every browser interaction or RSVP persistence. The workflow does not send RSVP submissions, execute load tests, make bank payments, or modify Google Sheets.
 
+The deployment parser accepts both the CLI's wrapped result and its flat deployment API JSON form, including deployment hostnames without an `https://` prefix. Both forms must explicitly report `READY` and `production` and match the expected project hostname before domain promotion; a missing optional envelope is not treated as a failed deployment.
+
 ## If a run fails
 
 - Before domain promotion, the main domain is left on its previous deployment.

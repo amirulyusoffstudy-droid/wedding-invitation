@@ -14,11 +14,20 @@ function allowedUrl(value) {
 }
 
 export function parseDeploymentResult(raw) {
-  const result = JSON.parse(raw);
-  assert.equal(result.status, 'ok', 'Vercel deployment did not succeed.');
-  assert.equal(result.deployment?.readyState, 'READY', 'Deployment is not ready.');
-  assert.equal(result.deployment?.environment, 'production', 'Expected a production deployment.');
-  const url = allowedUrl(result.deployment.url);
+  let result;
+  try { result = JSON.parse(raw); }
+  catch { throw new Error('Vercel deployment output was not valid JSON.'); }
+  assert.ok(result && typeof result === 'object' && !Array.isArray(result), 'Unexpected deployment response.');
+  assert.ok(!result.error, 'Vercel reported a deployment error.');
+  if (result.status !== undefined) assert.equal(result.status, 'ok', 'Vercel deployment did not succeed.');
+
+  // CLI JSON can wrap the deployment or return the deployment API object directly.
+  const deployment = result.deployment ?? result;
+  assert.equal(deployment.readyState ?? deployment.state, 'READY', 'Deployment is not ready.');
+  assert.equal(deployment.environment ?? deployment.target, 'production', 'Expected a production deployment.');
+  assert.equal(typeof deployment.url, 'string', 'Deployment URL missing.');
+  const value = deployment.url.startsWith('https://') ? deployment.url : `https://${deployment.url}`;
+  const url = allowedUrl(value);
   assert.ok(deploymentHost.test(url.hostname), 'Expected the unique deployment URL.');
   return url.origin;
 }

@@ -10,6 +10,23 @@ const page = '<html><head><script src="/assets/index-abc.js"></script><link href
 test('accepts a ready production deployment from the intended project', () => {
   assert.equal(parseDeploymentResult(JSON.stringify(validDeployment())), 'https://erni-amirul-abc123-amirulysoff.vercel.app');
 });
+test('accepts a flat deployment API object returned by the runner CLI', () => {
+  assert.equal(parseDeploymentResult(JSON.stringify({ readyState: 'READY', target: 'production', url: 'erni-amirul-abc123-amirulysoff.vercel.app' })), 'https://erni-amirul-abc123-amirulysoff.vercel.app');
+});
+test('accepts a wrapped ready deployment without an optional status envelope', () => {
+  const result = validDeployment(); delete result.status;
+  assert.equal(parseDeploymentResult(JSON.stringify(result)), 'https://erni-amirul-abc123-amirulysoff.vercel.app');
+});
+test('accepts a flat ready deployment using the state field', () => {
+  assert.equal(parseDeploymentResult(JSON.stringify({ state: 'READY', target: 'production', url: 'https://erni-amirul-abc123-amirulysoff.vercel.app' })), 'https://erni-amirul-abc123-amirulysoff.vercel.app');
+});
+test('rejects a flat preview deployment', () => assert.throws(() => parseDeploymentResult(JSON.stringify({ readyState: 'READY', target: 'preview', url: 'erni-amirul-abc123-amirulysoff.vercel.app' }))));
+test('rejects a flat deployment that is still building', () => assert.throws(() => parseDeploymentResult(JSON.stringify({ readyState: 'BUILDING', target: 'production', url: 'erni-amirul-abc123-amirulysoff.vercel.app' }))));
+test('rejects a response carrying an error even if deployment fields look ready', () => {
+  const result = validDeployment(); result.error = { code: 'deployment_failed' };
+  assert.throws(() => parseDeploymentResult(JSON.stringify(result)));
+});
+test('rejects malformed JSON without echoing response content', () => assert.throws(() => parseDeploymentResult('not-json'), { message: 'Vercel deployment output was not valid JSON.' }));
 for (const [field, value] of [['readyState', 'ERROR'], ['environment', 'preview'], ['url', 'https://example.com'], ['url', 'http://erni-amirul-abc123-amirulysoff.vercel.app'], ['url', 'https://erni-amirul.vercel.app']]) {
   test(`rejects unexpected deployment ${field}: ${value}`, () => {
     const result = validDeployment();
